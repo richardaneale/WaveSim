@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveSim · Plunging breaker</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091f2b;font:15px system-ui;color:#e0eff4}main{max-width:1560px;margin:auto;padding:18px 3vw}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0}header{margin-bottom:8px}
+b{font-size:20px}a{color:#76e3d1;text-decoration:none}small,p{color:#acc6cf;line-height:1.6}
+canvas{display:block;width:100%;height:clamp(300px,58vh,720px);border-radius:12px;cursor:grab}
+button,select,label{color:#f4ffff;background:#173c4e;border:1px solid #426271;padding:10px;border-radius:7px;font:inherit;cursor:pointer}
+button:hover,label:hover{background:#245467}#play{background:#75e1ce;color:#092d34;min-width:88px}
+input{min-width:140px;flex:1;accent-color:#72d9cd}output{font:15px monospace}
+footer{border-top:1px solid #294854;justify-content:space-between}#state{color:#77e3ce}.push{margin-left:auto}p{font-size:13px;max-width:950px}
+</style>
+<main>
+<header><a href="../index.html">← WaveSim</a><b>Plunging breaker</b><small>Air and water · Basilisk VOF replay</small>
+<select id="case" class="push" aria-label="Recording"><option value="fine">Steep · Fine mesh</option><option value="coarse">Steep · Coarse mesh</option><option value="gentle">Gentle · Fine mesh</option><option value="custom">Local run</option></select>
+<button id="side">Cross-section</button></header>
+<canvas id="view"></canvas>
+<nav><button id="play">Play</button><button id="start">Restart</button><input type="range" min="0" step="1" id="seek" aria-label="Simulation frame"><output id="time"></output>
+<select id="rate" aria-label="Speed"><option value=".1">0.1×</option><option selected value=".25">0.25×</option><option value=".5">0.5×</option><option value="1">1×</option></select>
+<label><input id="loop" type="checkbox" checked style="min-width:auto"> Loop</label></nav>
+<footer><span id="state"></span><small id="settings"></small><button id="export">Export interface</button></footer>
+<p>Drag to orbit, Shift-drag to pan, scroll to zoom and double-click to reset. Pause and use ← or → to step a frame. The cross-section shows air gaps under the lip. Multiple crossings may also indicate spray or bubbles.</p>
+<p>One calculated vertical slice repeated across the view. Foam and spray are visual models. This isolated pulse uses its own beach and initial conditions. <a href="README.md">Run another case</a></p>
+</main>
+<script src="view.js"></script><script src="replay.js"></script></html>
+

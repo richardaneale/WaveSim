@@ -1,0 +1,18 @@
+name: WaveSim checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node detailed/section-test.cjs
+      - run: node beach/interaction.cjs
+      - run: node verify.js

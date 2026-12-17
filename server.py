@@ -1,0 +1,259 @@
+"""Local-only WaveSim app and single-job Basilisk bridge."""
+import argparse
+import hashlib
+import json
+import math
+import mimetypes
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import threading
+import webbrowser
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit, parse_qs
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = ROOT / "detailed/train.c"
+HOME = Path(os.environ["LOCALAPPDATA"]) / "WaveSim"
+MSYS = HOME / "msys"
+TMP = MSYS / "tmp"
+CACHE = HOME / "recordings"
+STATIC = set("""
+index.html physics.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
+beach/comparison.svg detailed/index.html detailed/replay.js detailed/view.js
+detailed/fine.js detailed/coarse.js detailed/gentle.js detailed/custom.js
+detailed/demo.js detailed/demo.json detailed/README.md
+""".split())
+TOTAL = 601
+lock = threading.Lock()
+worker = threading.Lock()
+active = None
+
+
+def encode(case):
+    def number(v, low, high):
+        if type(v) not in (int, float) or not low <= v <= high:
+            raise ValueError("Invalid numerical setting or bed elevation.")
+        return float(v)
+
+    if not isinstance(case, dict) or case.get("version") != 1 or case.get("duration") != 20:
+        raise ValueError("Expected a 20 s WaveSim v1 case.")
+    if case.get("mode") != "Regular" or case.get("angle") != 0 or case.get("reef") != 0:
+        raise ValueError("Use regular incident waves at 0° and zero lateral relief.")
+    if case.get("cells") not in (256, 512, 1024) or case.get("g") != 9.82:
+        raise ValueError("Choose 256, 512 or 1024 cells and standard tank gravity.")
+    if not isinstance(case.get("bed"), list) or len(case["bed"]) != 401:
+        raise ValueError("Expected 401 seabed samples.")
+    bed = [number(z, -1, .6) for z in case["bed"]]
+    tide = number(case.get("tide"), -.2, .3)
+    if tide - bed[0] < .01:
+        raise ValueError("Submerge the inlet.")
+    settings = [int(case["cells"]), number(case.get("H"), 0, .3),
+                number(case.get("T"), .4, 8), tide, number(case.get("phase"), -1e6, 1e6),
+                20, 9.82]
+    return (" ".join(map(str, settings)) + "\n" + " ".join(map(str, bed)) + "\n").encode()
+
+
+def prepare():
+    env = dict(os.environ, HOME="/tmp", TMPDIR="/tmp", BASILISK="/basilisk/src")
+    env["PATH"] = str(MSYS / "usr/bin") + os.pathsep + env["PATH"]
+    exe = TMP / "train.exe"
+    if not (MSYS / "basilisk/src/qcc.exe").exists():
+        raise ValueError("Basilisk missing. Follow detailed/README.md to build the local toolchain.")
+    if not exe.exists() or exe.stat().st_mtime_ns < SOURCE.stat().st_mtime_ns or not (TMP / "train.c").exists() or (TMP / "train.c").read_bytes() != SOURCE.read_bytes():
+        shutil.copyfile(SOURCE, TMP / "train.c")
+        subprocess.run([MSYS / "usr/bin/bash.exe", "-ec",
+                        "export PATH=/usr/bin:$BASILISK; cd /tmp; qcc -disable-dimensions -O2 train.c -o train-next -lm"],
+                       cwd=TMP, env=env, check=True)
+        (TMP / "train-next.exe").replace(exe)
+    return exe, env
+
+
+class Job:
+    def __init__(self, data):
+        self.id = secrets.token_hex(12)
+        self.data = data
+        self.frames = []
+        self.process = None
+        self.done = False
+        self.error = None
+        self.cancelled = False
+
+    def cancel(self):
+        if self.done:
+            return
+        self.cancelled = True
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+
+    def run(self):
+        with worker:
+            try:
+                if not self.cancelled:
+                    self.compute()
+            except Exception as exc:
+                self.error = str(exc)
+            finally:
+                if self.cancelled:
+                    self.error = "Run cancelled."
+                self.done = True
+
+    def compute(self):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha256(SOURCE.read_bytes() + self.data).hexdigest()
+        saved = CACHE / (key + ".jsonl")
+        if saved.exists():
+            rows = saved.read_bytes().splitlines()
+            if len(rows) == TOTAL:
+                self.frames = rows
+                return
+        exe, env = prepare()
+        if self.cancelled:
+            return
+        with (CACHE / "latest.log").open("wb") as log, subprocess.Popen(
+            [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+            cwd=TMP, env=env, creationflags=subprocess.CREATE_NO_WINDOW
+        ) as proc:
+            self.process = proc
+            try:
+                if self.cancelled:
+                    return
+                proc.stdin.write(self.data)
+                proc.stdin.close()
+                frame = []
+                phase = None
+                cells = int(self.data.split()[0])
+                for row in proc.stdout:
+                    if self.cancelled:
+                        return
+                    if row.startswith(b"@"):
+                        fields = row.split()
+                        phase = [float(fields[1]), *map(int, fields[2:])]
+                        if sum(x >> 8 for x in phase[1:]) != cells*cells//8:
+                            raise ValueError("Incomplete water fraction field")
+                    elif row.startswith(b"#"):
+                        if row.startswith(b"# Multigrid") or len(self.frames) == TOTAL:
+                            continue
+                        if abs(float(row.split()[1]) - len(self.frames) / 30) > .0001:
+                            raise ValueError("Solver timestamps out of order.")
+                        if phase is None:
+                            raise ValueError("Missing water fraction field")
+                        self.frames.append(json.dumps([frame,phase], separators=(",", ":"), allow_nan=False).encode())
+                        frame = []
+                        phase = None
+                    elif row.strip():
+                        segment = list(map(float, row.split()))
+                        if len(segment) != 6 or not all(map(math.isfinite, segment)):
+                            raise ValueError("Invalid interface segment.")
+                        frame.extend(segment)
+                if proc.wait() or len(self.frames) != TOTAL:
+                    raise ValueError("Incomplete solver output. See %LOCALAPPDATA%/WaveSim/recordings/latest.log.")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+        temp = saved.with_suffix("." + self.id)
+        with temp.open("wb") as out:
+            for row in self.frames:
+                out.write(row + b"\n")
+        temp.replace(saved)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, status, body, mime="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def route(self):
+        global active
+        host = "127.0.0.1:" + str(self.server.server_port)
+        if self.headers.get("Host") != host or self.headers.get("Origin") not in (None, "http://" + host):
+            return self.send(403, {"error": "Only the local WaveSim app can use this service."})
+        url = urlsplit(self.path)
+        path = url.path[1:] or "index.html"
+        if self.command == "GET" and path in STATIC and (ROOT / path).is_file():
+            return self.send(200, (ROOT / path).read_bytes(), mimetypes.guess_type(path)[0] or "text/plain")
+        if self.command == "POST" and path == "api/run":
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 65536 or self.headers.get_content_type() != "application/json":
+                return self.send(400, {"error": "Expected a JSON case under 64 KiB."})
+            job = Job(encode(json.loads(self.rfile.read(size))))
+            with lock:
+                if active:
+                    active.cancel()
+                active = job
+                threading.Thread(target=job.run, daemon=True).start()
+            return self.send(200, {"id": job.id})
+        job = active
+        if job and path == "api/run/" + job.id:
+            if self.command == "DELETE":
+                job.cancel()
+                return self.send(200, {"cancelled": True})
+            if self.command == "GET":
+                start = int(parse_qs(url.query).get("from", ["0"])[0])
+                if not 0 <= start <= TOTAL:
+                    raise ValueError("Invalid frame offset.")
+                finished = job.done
+                rows = [json.loads(row) for row in job.frames[start:start+30]]
+                done = finished and start + len(rows) >= len(job.frames)
+                result = {"done": done, "total": TOTAL, "frames": [r[0] for r in rows],
+                          "phase": [r[1] for r in rows]}
+                if job.error:
+                    result["error"] = job.error
+                return self.send(200, result)
+        self.send(404, {"error": "Recording unavailable or replaced."})
+
+    def do_GET(self):
+        try:
+            self.route()
+        except (ValueError, RecursionError) as exc:
+            self.send(400, {"error": str(exc)})
+        except ConnectionError:
+            pass
+
+    do_POST = do_DELETE = do_GET
+
+    def log_request(self, code="-", size="-"):
+        if int(code) >= 400:
+            super().log_request(code, size)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open", action="store_true")
+    args = parser.parse_args()
+    if args.open and args.port:
+        # Reopen the running local app when the launcher is double-clicked again.
+        conn = HTTPConnection("127.0.0.1", args.port, timeout=1)
+        try:
+            conn.request("GET", "/")
+            if b"<title>WaveSim" in conn.getresponse().read(1024):
+                webbrowser.open(f"http://127.0.0.1:{args.port}/")
+                raise SystemExit(0)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"WaveSim at {url}   Press Ctrl+C to stop.", flush=True)
+        if args.open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if active:
+                active.cancel()

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WaveSim · Coastal laboratory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f4;color:#142f43;font:14px system-ui}header,main,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px 3vw;background:#102d40;color:white}strong{font-size:21px;letter-spacing:-.7px}header svg{width:36px}small,label,summary{font-size:12px;color:#516b7c}header small{color:#a6c3ce}
+main{align-items:flex-start;max-width:1660px;margin:auto;padding:20px 3vw;gap:18px}article{flex:1;min-width:0}aside{width:304px}
+section,aside{background:white;border:1px solid #d9e3e7;border-radius:14px;overflow:hidden;margin-bottom:14px;box-shadow:0 4px 12px #18374805}
+aside,nav{padding:15px}nav{justify-content:space-between}button,select,input{font:inherit;color:inherit;max-width:100%;border:1px solid #ccdade;background:white;padding:8px;border-radius:7px;min-width:0}button,select,summary{cursor:pointer}button:hover{background:#e0f3f2;color:#135966}button.primary{background:#077a78;color:white;border-color:#077a78}input[type=range]{accent-color:#118d87;padding:0;flex:1}input[type=number],label select{width:100%;margin-top:4px;font-size:14px;color:#183749}
+h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margin:17px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}canvas{display:block;width:100%;touch-action:none}#sea,#breaker{height:clamp(245px,34vh,490px);cursor:grab}#slice{height:168px;cursor:crosshair}#plot{height:156px;cursor:pointer}#time{font:14px monospace}.tag{color:#006c67;background:#def4ec;border-radius:20px;padding:6px 10px;font-size:12px}.push{margin-left:auto}#message{color:#ac4e21;line-height:1.5}p{font-size:12px;line-height:1.55;color:#506b7b}#legend{font-size:12px}#legend span{margin-right:10px}#stats{padding:0 15px 12px} [hidden]{display:none!important}
+@media(max-width:930px){main{display:block}aside{width:auto}header small{display:none}nav{gap:7px}}
+</style>
+<header><svg viewBox="0 0 40 30" fill="none" stroke="#65e0c8" stroke-width="3"><path d="M1 14Q10 14 15 6T29 8Q23 5 22 11T39 15M1 21Q10 22 16 16Q26 24 39 21M1 27H39"/></svg><strong>WaveSim</strong><small>COASTAL LABORATORY</small><a class="push" href="detailed/index.html" style="color:#75e1ce;font-weight:600">Plunging breaker ↗</a><button id="save" style="color:#163449">Save case</button><button id="load" style="color:#163449">Open case</button><input type=file id=file accept=".json" hidden></header>
+<main><article>
+<section><nav><b id="title"></b><span id="badge" class="tag"></span><button id="toggle">Hide 3D</button></nav>
+<canvas id="sea"></canvas><canvas id="breaker" hidden></canvas>
+<nav><button class="primary" id="play">Play</button><button id="reset">Restart</button><input aria-label="Simulation time" id="scrub" type="range" min="0" max="2000" step="1"><span id="time"></span><select id="speed" aria-label="Replay speed"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option></select></nav></section>
+<section><nav><b>Cross-section · y = 0 m</b><small id="scale"></small><select id="tool" aria-label="Section tool"><option>Inspect</option><option>Raise</option><option>Lower</option><option>Smooth</option></select></nav>
+<canvas id="slice"></canvas><nav><small id="local"></small><small id="breaking"></small></nav></section>
+<section><nav><b>Surface displacement</b><select id="gauge" aria-label="Gauge"></select><button id="csv">Export CSV</button></nav><div id="legend" style="padding-left:15px"></div>
+<canvas id="plot"></canvas><div id="stats"></div></section>
+</article>
+<aside>
+<h3>Experiment</h3><select id="preset" style="width:100%"><option value="WC1">Aalborg WC1 · Small regular</option><option value="WC3">Aalborg WC3 · Plunging input</option><option value="WC4">Aalborg WC4 · Two frequencies</option><option value="Surf">Surf · Continuous breakers</option><option>Flat</option><option value="Beach">Beach · Run-up and backwash</option><option>Sandbar</option><option>Reef</option></select>
+<hr><h3>Air and water · Basilisk</h3>
+<div class="row"><select id="mesh" aria-label="Horizontal cells"><option value="256">256 cells</option><option value="512">512 cells</option><option value="1024">1024 cells</option></select><button id="train" class="primary">Run Basilisk</button><button id="cancel" hidden>Stop</button></div>
+<progress id="progress" hidden max="601" style="width:100%;margin-top:10px"></progress>
+<p id="trainStatus" role="status"></p>
+<small id="fineCost" hidden>1024 × 128 · 14.6 mm cells. Allow tens of minutes for a new run.</small>
+<button id="demo">Load surf replay</button>
+<p>Use Surf or edit the beach, then run from rest. Regular waves at 0° with zero lateral relief. CPU simulation takes longer than playback. Editing stops the run.</p>
+<p id="message" role="status"></p>
+<hr><h3>Quick models</h3>
+<div class="row"><button id="preview">Preview</button><button class="primary" id="tank">Run linear tank</button></div>
+<button class="primary" id="swash" style="width:100%;margin-top:10px">Run beach flow</button><p>Beach flow models shallow-water bores and backwash at 0° with a dry right bank. White water is illustrative. Blue arrows move onshore, orange offshore.</p><p>Tank starts from rest with normal incidence, a wet bed and regular waves or sets. After editing, check the mode above the scene.</p>
+<hr><h3>Generator</h3><div class="grid">
+<label>Signal<select id="mode"><option>Regular</option><option>Sets</option><option>Spectrum</option><option>Pair</option></select></label>
+<label><span id="heightLabel">Wave height · m</span><input type=number id="H" min="0" max=".3" step=".001"></label>
+<label><span id="periodLabel">Period · s</span><input type=number id="T" min=".4" max="8" step=".01"></label>
+<label>Wavelength · m<input type=number id="lambda" min=".01" step=".001"></label>
+<label>Waves per set<input type=number id="count" min="1" max="50"></label>
+<label>Lull · s<input type=number id="lull" min="0" max="60" step=".5"></label>
+<label>Phase seed<input type=number id="seed" min="0" max="4294967295"></label>
+<label>Approach · °<input type=number id="angle" min="-60" max="60"></label>
+</div><p id="signal"></p>
+<hr><h3>Bathymetry</h3><div class="grid">
+<label>Still level · m<input type=number id="tide" min="-.2" max=".3" step=".01"></label>
+<label>Reef relief · m<input type=number id="reef" min="-.3" max=".3" step=".01"></label>
+<label>Brush radius · m<input type=number id="radius" value=".65" min=".05" max="5" step=".05"></label>
+<label>Stroke · m<input type=number id="stroke" value=".02" min=".001" max=".2" step=".001"></label>
+</div><p>Choose a tool above the section and drag across the bed. Positive relief builds a reef at x = 2 m. Negative relief cuts a channel.</p>
+<hr><h3>Navigation</h3><p>Drag to orbit, Shift + drag to pan, wheel to zoom. Double-click to reset. True scale in 3D. Positive angles turn from +x toward +y.</p>
+<small id="perf"></small><p><a href="metrics.csv">Gauge comparisons</a> · <a href="beach/comparison.svg">NOAA profiles</a> · <a href="https://github.com/richardaneale/WaveSim/issues" target="_blank" rel="noopener">Give feedback on GitHub ↗</a></p><small>Lab and iVoF data from <a href="https://zenodo.org/records/15049542">Andersen et al. (2025)</a> · CC BY 4.0</small>
+</aside></main>
+<script src="physics.js"></script><script src="swash.js"></script><script src="lab.js"></script><script src="scene.js"></script><script src="detailed/view.js"></script><script src="train-ui.js"></script><script src="app.js"></script></html>
+
