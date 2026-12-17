@@ -4,6 +4,10 @@ Shape a seabed, watch waves break over it and measure how the returning water me
 
 **[Try WaveSim in your browser](https://richardaneale.github.io/WaveSim/)** · [Give feedback](https://github.com/richardaneale/WaveSim/issues/new/choose) · [Help with development](CONTRIBUTING.md)
 
+**[▶ Watch the 29-second demo](https://richardaneale.github.io/WaveSim/WaveSim-Basilisk-demo.mp4)** · See how a raised sandbar changes where waves break. The final comparison shows both 512-cell Basilisk runs at the same simulation time.
+
+[![WaveSim demo showing a curling wave above the beach](WaveSim-preview.jpg)](https://richardaneale.github.io/WaveSim/WaveSim-Basilisk-demo.mp4)
+
 ## A note from the project creator
 
 I’ve used AI to build WaveSim so far, and I have very little coding experience. I’d love to work with experienced developers who can help me improve the simulator and learn how the code works along the way.
