@@ -14,5 +14,6 @@ jobs:
         with:
           node-version: 24
       - run: node detailed/section-test.cjs
+      - run: node detailed/study-test.cjs
       - run: node beach/interaction.cjs
       - run: node verify.js

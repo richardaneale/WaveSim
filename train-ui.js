@@ -19,6 +19,7 @@ function trainSettings(){
  return cells?{cells,replay:!!run?.demo}:{};
 }
 function showPending(active){
+ $('studyStart').disabled=active;
  $('train').hidden=active;
  $('cancel').hidden=!active;
  $('mesh').disabled=active;
@@ -28,6 +29,14 @@ function cancelJob(job){
  if(job?.id)fetch('/api/run/'+encodeURIComponent(job.id),{method:'DELETE',keepalive:true}).catch(()=>{});
 }
 function clearTrain(){
+ if(typeof studyPanelUI!=='undefined')studyPanelUI.reset();
+ else{
+  // A previous server may still be serving this folder with its old allowlist.
+  $('studyOpen').hidden=$('study').hidden=true;
+  $('showContour').disabled=typeof contourSegments==='undefined';
+  $('showContour').checked=false;
+  $('studyUnavailable').hidden=false;
+ }
  comparison.reset();
  $('preparing').hidden=true;
  demoToken++;

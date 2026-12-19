@@ -9,7 +9,16 @@ section,aside{background:white;border:1px solid #d9e3e7;border-radius:14px;overf
 aside,nav{padding:15px}nav{justify-content:space-between}button,select,input{font:inherit;color:inherit;max-width:100%;border:1px solid #ccdade;background:white;padding:8px;border-radius:7px;min-width:0}button,select,summary{cursor:pointer}button:hover{background:#e0f3f2;color:#135966}button.primary{background:#077a78;color:white;border-color:#077a78}input[type=range]{accent-color:#118d87;padding:0;flex:1}input[type=number],label select{width:100%;margin-top:4px;font-size:14px;color:#183749}
 h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margin:17px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}canvas{display:block;width:100%;touch-action:none}#sea,#breaker{height:clamp(245px,34vh,490px);cursor:grab}#slice{height:168px;cursor:crosshair}#plot{height:156px;cursor:pointer}#time{font:14px monospace}.tag{color:#006c67;background:#def4ec;border-radius:20px;padding:6px 10px;font-size:12px}.push{margin-left:auto}#message{color:#ac4e21;line-height:1.5}p{font-size:12px;line-height:1.55;color:#506b7b}#legend{font-size:12px}#legend span{margin-right:10px}#stats{padding:0 15px 12px} [hidden]{display:none!important}
 @media(max-width:930px){main{display:block}aside{width:auto}header small{display:none}nav{gap:7px}}
-#compare[aria-expanded=true]{color:white;background:#076c6c;border-color:#076c6c}
+#compare[hidden]+#analysis,#scene.analysing #toggle{display:none}
+#scene.analysing #comparison canvas{height:clamp(180px,23vh,330px)}
+#scene.analysing nav:first-child{padding-bottom:0}
+#scene #layers{gap:6px 14px;padding:10px 0;border-block:1px solid #dbe7ea}
+#layers label{display:flex;gap:5px;align-items:center;cursor:pointer;color:#203f50}
+#layers input{accent-color:var(--color);margin:0}
+#layers label:after{content:"";background:var(--color);width:13px;height:3px}
+#comparison details{font-size:12px;line-height:1.55;color:#486171;margin-top:8px}
+#comparison summary{color:#066f70}
+#analysis[aria-pressed=true],#compare[aria-expanded=true]{color:white;background:#076c6c;border-color:#076c6c}
 #comparison{border-top:1px solid #dae5eb;padding:12px 15px}
 #comparison .row{gap:8px;margin-bottom:8px}
 #comparison button,#comparison select{font-size:12px;padding:6px 9px}
@@ -20,10 +29,22 @@ h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margi
 #comparison .key{display:inline-block;width:52px;height:9px;background:linear-gradient(90deg,#f0f7fa,#087b89)}
 #comparison .panel{display:flex;justify-content:space-between;align-items:center;margin:6px 0;gap:10px}
 #scene.comparing #breaker{height:clamp(190px,26vh,340px)}
+#study{padding:15px}
+#study summary{color:#075f63;font-size:15px;font-weight:600}
+#study table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+#study td,#study th{padding:9px;border-bottom:1px solid #dae5eb}
+#study th:first-child{text-align:left}
+#study thead{background:#eff6f8}
+#study .warn{color:#9c4615;background:#fff5ec}
+#study .ok{color:#066059;background:#e1f5ee}
+#study .scroll{overflow:auto}
+#study a{color:#056668}
+#study progress{width:100%;accent-color:#077a78}
+#study button:disabled{opacity:.55;cursor:default}
 </style>
 <header><svg viewBox="0 0 40 30" fill="none" stroke="#65e0c8" stroke-width="3"><path d="M1 14Q10 14 15 6T29 8Q23 5 22 11T39 15M1 21Q10 22 16 16Q26 24 39 21M1 27H39"/></svg><strong>WaveSim</strong><small>COASTAL LABORATORY</small><a class="push" href="https://richardaneale.github.io/WaveSim/WaveSim-Basilisk-demo.mp4" target="_blank" rel="noopener" style="color:#75e1ce;font-weight:600">▶ Watch demo (29 s)</a><a href="detailed/index.html" style="color:#75e1ce;font-weight:600">Plunging breaker ↗</a><button id="save" style="color:#163449">Save case</button><button id="load" style="color:#163449">Open case</button><input type=file id=file accept=".json" hidden></header>
 <main><article>
-<section id="scene"><nav><b id="title"></b><span id="badge" class="tag"></span><button id="compare" hidden aria-controls="comparison" aria-expanded="false">Compare views</button><button id="toggle">Hide 3D</button></nav>
+<section id="scene"><nav><b id="title"></b><span id="badge" class="tag"></span><button id="compare" hidden aria-controls="comparison" aria-expanded="false">Compare views</button><button id="analysis" aria-controls="comparison" aria-pressed="false">2D analysis</button><button id="toggle">Hide 3D</button></nav>
 <canvas id="sea"></canvas><canvas id="breaker" hidden></canvas>
 <nav><button class="primary" id="play">Play</button><button id="reset">Restart</button><input aria-label="Simulation time" id="scrub" type="range" min="0" max="2000" step="1"><span id="time"></span><select id="speed" aria-label="Replay speed"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option></select></nav>
 <div id="preparing" class="row" hidden style="padding:0 15px 10px">
@@ -32,14 +53,37 @@ h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margi
 <div id="comparison" hidden>
 <div class="row"><b id="frameInfo"></b><button id="prevFrame" aria-label="Previous frame">←</button><button id="nextFrame" aria-label="Next frame">→</button>
 <button id="curlFrame">Curl · 4.8 s</button><button id="slitFrame">Slit check · 19.867 s</button>
-<select class="push" id="extent" aria-label="Comparison range"><option value="shore">Surf zone</option><option value="tank">Whole tank</option></select></div>
+<select class="push" id="extent" aria-label="Comparison range"><option value="shore">Surf zone</option><option value="tank">Whole tank</option></select>
+<button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomLevel" aria-label="Reset zoom">1×</button><button id="zoomIn" aria-label="Zoom in">+</button></div>
+<div class="row" id="layers">
+<label style="--color:#184acf"><input type="checkbox" id="showRaw">Raw segments</label>
+<label style="--color:#008343"><input type="checkbox" id="showStitched">Stitched segments</label>
+<label style="--color:#d05c00"><input type="checkbox" id="showContour">50% contour</label>
+<label style="--color:#cb1741"><input type="checkbox" id="showMismatch" checked>Cell mismatches</label>
+<small id="mismatchCount" class="push"></small></div>
 <div class="panel"><b>Recorded Basilisk cells</b><small>0% <span class="key"></span> 100% water</small></div>
 <canvas id="rawCells" aria-label="Recorded cell water fractions"></canvas>
 <div class="panel"><b>Reconstructed cross-section</b><small>Teal fill · 3D cut face</small></div>
 <canvas id="cutFace" aria-label="Reconstructed water intervals"></canvas>
 <output id="cellInfo"></output>
-<p>Point or tap to compare a cell centre in both sections. The gold line marks the seabed. Both sections use the same axes. The 3D camera above moves independently.</p>
+<p>Point at a cell to inspect it. Click or tap to pin it for zooming, then click again to release. Use + and − to zoom both sections. The gold line marks the bed.</p>
+<details><summary>Reading the overlays</summary>
+<p>Blue shows the solver’s original line segments. Green shows their positions after joining nearby endpoints. Orange traces 50% water between recorded cell centres, including transitions into solid cells recorded as zero. Toggle layers to see where they overlap. The 3D camera moves independently.</p>
+<p>Red squares flag cells where the reconstructed centre disagrees with the recorded 50% threshold more than one cell above the bed. The count covers the whole frame. A zero count cannot exclude problems between samples, near the bed or in 3D shading. Horizontal and vertical scales may differ.</p>
+</details>
 </div></section>
+<section id="study"><details id="studyPanel">
+<summary>Mesh convergence study · Basilisk</summary>
+<p>Compare the same waves and seabed at 256, 512 and 1024 cells. Each run starts from rest. A fresh study can take over half an hour. Editing stops the study.</p>
+<div class="row"><button id="studyStart" class="primary">Run study on current bed</button><button id="studyStop" hidden>Stop study</button>
+<button id="studyExample">Show Surf results</button><button id="studyExport" class="push" disabled>Export study CSV</button></div>
+<p id="studyHint"></p><progress id="studyProgress" hidden max="1803"></progress>
+<p id="studyStatus" role="status"></p>
+<div class="scroll"><table id="studyTable" aria-label="Grid refinement measurements" hidden></table></div>
+<p id="studyNote"></p>
+<p>The limit applies to both successive changes, except for the water balance residual where it applies to each run. These are screening limits. Agreement alone cannot establish physical accuracy.</p>
+<a href="https://github.com/richardaneale/WaveSim/blob/main/detailed/STUDY.md" target="_blank" rel="noopener">How to read the study ↗</a>
+</details></section>
 <section><nav><b>Cross-section · y = 0 m</b><small id="scale"></small><select id="tool" aria-label="Section tool"><option>Inspect</option><option>Raise</option><option>Lower</option><option>Smooth</option></select></nav>
 <canvas id="slice"></canvas><nav><small id="local"></small><small id="breaking"></small></nav></section>
 <section><nav><b>Surface displacement</b><select id="gauge" aria-label="Gauge"></select><button id="csv">Export CSV</button></nav><div id="legend" style="padding-left:15px"></div>
@@ -50,9 +94,11 @@ h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margi
 <hr><h3>Air and water · Basilisk</h3>
 <div class="row"><select id="mesh" aria-label="Horizontal cells"><option value="256">256 cells</option><option value="512">512 cells</option><option value="1024">1024 cells</option></select><button id="train" class="primary">Run Basilisk</button><button id="cancel" hidden>Stop</button></div>
 <progress id="progress" hidden max="601" style="width:100%;margin-top:10px"></progress>
+<p id="studyUnavailable" hidden>The study scripts did not load. Refresh the page or restart the updated local launcher.</p>
 <p id="trainStatus" role="status"></p>
 <small id="fineCost" hidden>1024 × 128 · 14.6 mm cells. Allow tens of minutes for a new run.</small>
-<button id="demo">Load surf replay</button>
+<div class="row"><button id="demo">Load surf replay</button><button id="studyOpen">Mesh study</button></div>
+<p><a href="https://github.com/richardaneale/WaveSim/blob/main/detailed/METHODS.md" target="_blank" rel="noopener">Physics &amp; methods ↗</a></p>
 <p>Use Surf or edit the beach, then run from rest. Regular waves at 0° with zero lateral relief. CPU simulation takes longer than playback. Editing stops the run.</p>
 <p id="message" role="status"></p>
 <hr><h3>Quick models</h3>
@@ -77,5 +123,5 @@ h3{font-size:14px;margin:0 0 12px}hr{border:0;border-top:1px solid #e1e9ed;margi
 <hr><h3>Navigation</h3><p>Drag to orbit, Shift + drag to pan, wheel to zoom. Double-click to reset. True scale in 3D. Positive angles turn from +x toward +y.</p>
 <small id="perf"></small><p><a href="metrics.csv">Gauge comparisons</a> · <a href="beach/comparison.svg">NOAA profiles</a> · <a href="https://github.com/richardaneale/WaveSim/issues" target="_blank" rel="noopener">Give feedback on GitHub ↗</a></p><small>Lab and iVoF data from <a href="https://zenodo.org/records/15049542">Andersen et al. (2025)</a> · CC BY 4.0</small>
 </aside></main>
-<script src="physics.js"></script><script src="swash.js"></script><script src="lab.js"></script><script src="scene.js"></script><script src="detailed/view.js"></script><script src="train-ui.js"></script><script src="comparison.js"></script><script src="app.js"></script></html>
+<script src="physics.js"></script><script src="swash.js"></script><script src="lab.js"></script><script src="scene.js"></script><script src="detailed/view.js"></script><script src="train-ui.js"></script><script src="contour.js"></script><script src="comparison.js"></script><script src="detailed/study.js"></script><script src="detailed/study-results.js"></script><script src="study-ui.js"></script><script src="app.js"></script></html>
 

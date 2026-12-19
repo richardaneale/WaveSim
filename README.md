@@ -18,6 +18,15 @@ I’m especially interested in what happens when a wave curls over, hits the bea
 
 Press **Play** to see the recorded Surf case. For immediate experiments, choose **Beach**, edit the slope and press **Run beach flow**. The online demo supports replays, the JavaScript models and CSV export. Use a desktop browser with WebGL2.
 
+## Investigate a breaking wave
+
+Open **2D analysis** to inspect a recorded wave, then pin a cell and zoom in on the lip. Select **Mesh study** to see how sensitive the measurements are to grid spacing. **Show Surf results** always refers to the unedited reference. A new study of your own bed needs the local Windows solver.
+
+- [Physics and numerical methods](detailed/METHODS.md) explains the equations, boundaries and observations.
+- [Mesh study](detailed/STUDY.md) defines the seven checks and their limits.
+- [Contour experiment](detailed/CONTOUR.md) compares the rendered water with a single contour.
+- [Breaking-wave research](detailed/RESEARCH.md) covers turbulence, physical validation, adaptive meshes and the 2048-cell startup test.
+
 ## Run locally
 
 [Download the ZIP](https://github.com/richardaneale/WaveSim/archive/refs/heads/main.zip) and extract it, or clone this repository. Open **index.html** for offline playback. For new Basilisk calculations on Windows x64, install Python and complete the [toolchain setup](detailed/README.md#windows-setup) first.
@@ -40,9 +49,20 @@ The progress bar shows how many available frames have their foam and spray histo
 
 ## Compare the solver and the renderer
 
-Select **Compare views** above the Surf replay or a new Basilisk run. Step through frames with the arrows, or use the replay shortcuts for the curl at frame 144 and the previous slit location at frame 596. The camera stays independent. The two sections share coordinates and follow the same frame as the 3D scene.
+Choose **2D analysis** on the Surf replay or a new Basilisk run to expand the sections and hide the perspective view. **Compare views** shows the 3D camera above the same two sections. Both sections share the timeline and axes. The camera moves independently. Step through frames with the arrows or use the replay shortcuts for the curl at frame 144 and the previous slit location at frame 596.
 
-Point or tap to inspect a cell. The upper section shows the recorded 8-bit water fractions without smoothing. Zero also represents solid cells. Cells intersecting the gold seabed line can contain water even if their centres fall below the bed. The lower section shows the water intervals used for the 3D cut face, clipped to the bed. A mismatch flag compares the selected centre to a 50% water threshold more than one cell above the bed. It cannot detect errors between centres or in the final 3D shading.
+Point at a cell to read its centre coordinates and recorded water percentage. Click or tap to pin a cell, then use **+** and **−** to zoom both sections around that point. Click the magnification to reset. Use **Whole tank** to inspect offshore. Horizontal and vertical scales can differ.
+
+The upper section shows the recorded 8-bit water fractions without smoothing. Zero also represents solid cells. The gold line follows the input bed. Intersected cells can contain water even if their centres fall below the bed. The lower section shows the reconstructed wet intervals used for the 3D cut face, clipped to the bed. Toggle overlays to compare them.
+
+| Overlay | What it shows |
+| --- | --- |
+| Blue | Original interface segments exported by Basilisk |
+| Green | Surface segments after filtering and joining nearby endpoints |
+| Orange | Independent 50% water contour interpolated between cell centres by marching squares, including transitions into solid cells. A bilinear saddle test resolves ambiguous corners. No extrapolation outside the outer cell centres. |
+| Red | Cell centres where the reconstructed fill disagrees with the recorded 50% threshold, excluding centres within one cell of the bed and below it |
+
+The mismatch count covers the entire frame, even when zoomed. It cannot detect errors between cell centres, in the excluded bed region or in 3D shading. Agreement with the saved cells alone cannot establish physical accuracy.
 
 ## Watch the backwash
 

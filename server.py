@@ -1,5 +1,6 @@
 """Local-only WaveSim app and single-job Basilisk bridge."""
 import argparse
+import audit_volume
 import hashlib
 import json
 import math
@@ -22,7 +23,7 @@ MSYS = HOME / "msys"
 TMP = MSYS / "tmp"
 CACHE = HOME / "recordings"
 STATIC = set("""
-index.html physics.js comparison.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
+index.html physics.js comparison.js contour.js study-ui.js detailed/study.js detailed/study-results.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
 beach/comparison.svg detailed/index.html detailed/replay.js detailed/view.js
 detailed/fine.js detailed/coarse.js detailed/gentle.js detailed/custom.js
 detailed/demo.js detailed/demo.json detailed/README.md
@@ -73,7 +74,9 @@ def prepare():
 
 
 class Job:
-    def __init__(self, data):
+    def __init__(self, data, audit=False):
+        self.audit = audit
+        self.budget = None
         self.id = secrets.token_hex(12)
         self.data = data
         self.frames = []
@@ -105,15 +108,21 @@ class Job:
         CACHE.mkdir(parents=True, exist_ok=True)
         key = hashlib.sha256(SOURCE.read_bytes() + self.data).hexdigest()
         saved = CACHE / (key + ".jsonl")
-        if saved.exists():
+        budget_file = CACHE / (key + ".budget-v1.json")
+        if saved.exists() and (not self.audit or budget_file.exists()):
             rows = saved.read_bytes().splitlines()
             if len(rows) == TOTAL:
+                if self.audit:
+                    self.budget = json.loads(budget_file.read_text())
                 self.frames = rows
                 return
         exe, env = prepare()
+        if self.audit:
+            exe = audit_volume.prepare(MSYS, env, SOURCE)
         if self.cancelled:
             return
-        with (CACHE / "latest.log").open("wb") as log, subprocess.Popen(
+        log_path = CACHE / ("study.log" if self.audit else "latest.log")
+        with log_path.open("wb") as log, subprocess.Popen(
             [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
             cwd=TMP, env=env, creationflags=subprocess.CREATE_NO_WINDOW
         ) as proc:
@@ -150,15 +159,20 @@ class Job:
                             raise ValueError("Invalid interface segment.")
                         frame.extend(segment)
                 if proc.wait() or len(self.frames) != TOTAL:
-                    raise ValueError("Incomplete solver output. See %LOCALAPPDATA%/WaveSim/recordings/latest.log.")
+                    raise ValueError(f"Incomplete solver output. See %LOCALAPPDATA%/WaveSim/recordings/{log_path.name}.")
             finally:
                 if proc.poll() is None:
                     proc.terminate()
+        if self.audit:
+            self.budget = audit_volume.measure(log_path, TOTAL)
         temp = saved.with_suffix("." + self.id)
         with temp.open("wb") as out:
             for row in self.frames:
                 out.write(row + b"\n")
         temp.replace(saved)
+        if self.audit:
+            temp.write_text(json.dumps(self.budget, allow_nan=False))
+            temp.replace(budget_file)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -187,7 +201,8 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 65536 or self.headers.get_content_type() != "application/json":
                 return self.send(400, {"error": "Expected a JSON case under 64 KiB."})
-            job = Job(encode(json.loads(self.rfile.read(size))))
+            case = json.loads(self.rfile.read(size))
+            job = Job(encode(case), audit=case.get("audit") is True)
             with lock:
                 if active:
                     active.cancel()
@@ -208,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
                 done = finished and start + len(rows) >= len(job.frames)
                 result = {"done": done, "total": TOTAL, "frames": [r[0] for r in rows],
                           "phase": [r[1] for r in rows]}
+                if done and job.audit and not job.error:
+                    result["budget"] = job.budget
                 if job.error:
                     result["error"] = job.error
                 return self.send(200, result)
@@ -234,17 +251,24 @@ if __name__ == "__main__":
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     if args.open and args.port:
-        # Reopen the running local app when the launcher is double-clicked again.
-        conn = HTTPConnection("127.0.0.1", args.port, timeout=1)
-        try:
-            conn.request("GET", "/")
-            if b"<title>WaveSim" in conn.getresponse().read(1024):
-                webbrowser.open(f"http://127.0.0.1:{args.port}/")
-                raise SystemExit(0)
-        except OSError:
-            pass
-        finally:
-            conn.close()
+        # A server from an earlier version can serve the new HTML but still
+        # reject the study scripts. Leave its session intact during upgrades.
+        for port in [args.port, args.port+1]:
+            conn = HTTPConnection("127.0.0.1", port, timeout=1)
+            try:
+                conn.request("GET", "/")
+                if b"<title>WaveSim" not in conn.getresponse().read(1024):
+                    break
+                conn.close()
+                conn.request("GET", "/detailed/study.js")
+                if conn.getresponse().status == 200:
+                    webbrowser.open(f"http://127.0.0.1:{port}/")
+                    raise SystemExit(0)
+            except OSError:
+                args.port = port
+                break
+            finally:
+                conn.close()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         print(f"WaveSim at {url}   Press Ctrl+C to stop.", flush=True)
