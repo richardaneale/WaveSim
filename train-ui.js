@@ -28,6 +28,8 @@ function cancelJob(job){
  if(job?.id)fetch('/api/run/'+encodeURIComponent(job.id),{method:'DELETE',keepalive:true}).catch(()=>{});
 }
 function clearTrain(){
+ comparison.reset();
+ $('preparing').hidden=true;
  demoToken++;
  cancelJob(trainJob);
  trainJob=null;
@@ -92,7 +94,9 @@ function addFrames(batch,cells,demo=false,phase=[]){
   });
   for(let i=1;i<a.length;i+=6)run.maxZ=Math.max(run.maxZ,a[i],a[i+2]);
  }
+ run.warmed=false;
  $('scrub').max=run.clip.frames.length-1;
+ $('compare').hidden=!run.clip.phase[0];
  dirty=true;
 }
 function finishTrain(text){

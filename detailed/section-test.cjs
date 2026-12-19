@@ -24,3 +24,24 @@ const bank={x0:0,x1:3,dx:.1,tide:0,bed:[[0,.1],[3,.1]],fps:30,
 const sheet=window.breakerSection(bank,0).spans.filter(([x])=>x>1&&x<1.2);
 assert(sheet.length&&sheet.every(([,b])=>b===.4));
 console.log('PASS frame 596, unmodified data, plunging air gap and dry bank');
+// History may arrive progressively. Restored sections must retain the
+// same cut, foam, normals and spray as a direct forward playback.
+const stream={...clip,frames:frames.slice(0,3),phase:phase.slice(0,3)};
+const {prepareBreaker,warmBreaker,breakerSection}=window;
+assert.equal(prepareBreaker(stream,10,-1),1);
+assert.equal(prepareBreaker(stream,10,Infinity),3);
+assert(warmBreaker(stream,Infinity));
+stream.frames.push(...frames.slice(3,155));
+stream.phase.push(...phase.slice(3,155));
+assert.equal(prepareBreaker(stream,155,Infinity),155);
+assert(!warmBreaker(stream,-1));
+assert(warmBreaker(stream,Infinity));
+const direct={...stream};
+function visibleGeometry({spans,lines,drops,step}){
+ return {spans,drops,step,edges:lines.map(s=>[s.a,s.b,s.d,s.e,s.foam,
+  s.aN||[s.nx,s.nz,s.foam],s.dN||[s.nx,s.nz,s.foam]])};
+}
+for(const f of [144,151,149,148,146,0,144]){
+ assert.deepEqual(visibleGeometry(breakerSection(stream,f)),visibleGeometry(breakerSection(direct,f)));
+}
+console.log('PASS progressive preparation, cache eviction and reverse seek');

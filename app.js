@@ -162,7 +162,7 @@ $('gauge').onchange=()=>{gauge=+$('gauge').value;record()};
 $('preview').onclick=()=>apply({...c});
 $('tank').onclick=()=>{if(apply({...c},true)){seconds=0;playing=true}};
 $('swash').onclick=()=>{if(apply({...c},'swash')){seconds=0;playing=true}};
-$('toggle').onclick=()=>{visible=!visible;dirty=true;$(run?.clip?'breaker':'sea').hidden=!visible;$('toggle').textContent=visible?'Hide 3D':'Show 3D'};
+$('toggle').onclick=()=>{if(visible)comparison.show(false);visible=!visible;dirty=true;$(run?.clip?'breaker':'sea').hidden=!visible;$('toggle').textContent=visible?'Hide 3D':'Show 3D'};
 $('play').onclick=()=>{if(seconds>=endTime())seconds=0;playing=!playing;dirty=true};
 $('reset').onclick=()=>{seconds=0;playing=true};
 function seek(f){seconds=Math.max(0,Math.min(endTime()*hz(),Math.round(f)))/hz();playing=false;dirty=true}
@@ -221,6 +221,24 @@ function draw(now){
   if(seconds===endTime()&&!trainJob){playing=false;dirty=true}
   if(previous!==frame())dirty=true}
  const f=frame(),redraw=dirty;
+ // Keep a long seek interruptible. The next animation tick always picks up
+ // the latest requested frame, even after a new run or an edit.
+ if(run?.clip&&run.prepared!==run.clip.frames.length){
+  const total=run.clip.frames.length;
+  const waiting=(run.prepared||0)<=f;
+  run.prepared=prepareBreaker(run.clip,total,performance.now()+(waiting?6:2));
+  $('preparing').hidden=run.prepared===total;
+  if(run.prepared<total){
+   $('readyFrames').max=total;
+   $('readyFrames').value=run.prepared;
+   $('readyText').textContent='Preparing replay · '+run.prepared+' / '+total;
+   if(run.prepared<=f){
+    $('scrub').value=f;
+    requestAnimationFrame(draw);
+    return;
+   }
+  }
+ }
  if(dirty){
   $('time').textContent=fmt(f/hz(),run?.clip?3:2)+' s';$('scrub').value=f;
   $('play').textContent=playing?'Pause':seconds>=endTime()?'Replay':'Play';
@@ -230,9 +248,13 @@ function draw(now){
   try{paintBreaker($('breaker'),run.clip,f);frames++}
   catch(e){$('breaker').hidden=true;$('message').textContent=e.message}
  }
+ if(redraw&&run?.clip&&!$('comparison').hidden)comparison.draw(run.clip,f);
  if(redraw&&!$('sea').hidden){
   try{drawScene($('sea'),c,f/100,run)}catch(e){$('sea').hidden=true;$('message').textContent='3D unavailable · '+e.message}
   frames++;
+ }
+ if(!redraw&&!playing&&run?.clip&&run.prepared===run.clip.frames.length&&!run.warmed){
+  run.warmed=warmBreaker(run.clip,performance.now()+2);
  }
  if(now-start>=1000){$('perf').textContent=playing&&frames?fmt(frames*1000/(now-start),0)+' display fps · '+hz()+' Hz samples':hz()+' Hz samples';frames=0;start=now}
  requestAnimationFrame(draw);

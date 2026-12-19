@@ -22,7 +22,7 @@ MSYS = HOME / "msys"
 TMP = MSYS / "tmp"
 CACHE = HOME / "recordings"
 STATIC = set("""
-index.html physics.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
+index.html physics.js comparison.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
 beach/comparison.svg detailed/index.html detailed/replay.js detailed/view.js
 detailed/fine.js detailed/coarse.js detailed/gentle.js detailed/custom.js
 detailed/demo.js detailed/demo.json detailed/README.md

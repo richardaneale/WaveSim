@@ -34,6 +34,16 @@ Double-click **Launch WaveSim.cmd** on Windows. Keep its window open while compu
 
 The backend listens only on 127.0.0.1. The service builds detailed/train.c with qcc when needed. The last fresh calculation logs diagnostics to %LOCALAPPDATA%/WaveSim/recordings/latest.log. The solver runs on CPU. The GPU renders an extruded vertical slice with visual foam and spray. See [wave train evidence](detailed/TRAIN.md) for checks and limitations.
 
+### Replay preparation
+
+The progress bar shows how many available frames have their foam and spray history ready. You can move the slider while preparation runs. A jump ahead may briefly wait for that history. Paused playback also prepares compact cross-sections in the background, with a 64 MiB limit for the packed section data. The GPU reuses its water buffer and keeps the bed fixed for each run. These changes affect viewing and leave the Basilisk calculation unchanged.
+
+## Compare the solver and the renderer
+
+Select **Compare views** above the Surf replay or a new Basilisk run. Step through frames with the arrows, or use the replay shortcuts for the curl at frame 144 and the previous slit location at frame 596. The camera stays independent. The two sections share coordinates and follow the same frame as the 3D scene.
+
+Point or tap to inspect a cell. The upper section shows the recorded 8-bit water fractions without smoothing. Zero also represents solid cells. Cells intersecting the gold seabed line can contain water even if their centres fall below the bed. The lower section shows the water intervals used for the 3D cut face, clipped to the bed. A mismatch flag compares the selected centre to a 50% water threshold more than one cell above the bed. It cannot detect errors between centres or in the final 3D shading.
+
 ## Watch the backwash
 
 Select Beach and press **Run beach flow** for the fast shallow-water model. Scrub between 10 and 17 seconds. Blue arrows show positive depth-averaged velocity, orange arrows show the returning current. The green line follows the first connected 2 mm depth crossing. WG 9 is at x = 5 m. The CSV includes velocity and shore position, with blank elevations at dry gauges. Adjust wave height, period or the slope and release the brush to recompute. Use **Run beach flow** to restart at zero after a preview. Keep the right bank dry, approach normal and lateral relief zero.

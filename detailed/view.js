@@ -57,17 +57,17 @@
     }
     // Filter the colour reference only. A small bubble directly over a
     // column should not brighten a stripe all the way down to the floor.
-    const lights=new Map()
+    const lights=new Float64Array(columns.length).fill(NaN)
     for(const s of spans){
       const j=Math.floor((s[0]-c.x0)/step)
-      if(!lights.has(j))lights.set(j,s[2])
+      if(Number.isNaN(lights[j]))lights[j]=s[2]
     }
     for(const s of spans){
       const j=Math.floor((s[0]-c.x0)/step)
       let sum=0,weight=0
       for(let k=-6;k<=6;k++){
-        const h=lights.get(j+k)
-        if(h===undefined||Math.abs(h-s[2])>4*dx)continue
+        const h=lights[j+k]
+        if(!Number.isFinite(h)||Math.abs(h-s[2])>4*dx)continue
         const w=7-Math.abs(k)
         sum+=w*h
         weight+=w
@@ -88,11 +88,13 @@
       const [a,b]=c.bed[l], [d,e]=c.bed[r]
       return b+(e-b)*clamp((x-a)/(d-a||1))
     }
-    const frames = [], cell = 2*dx, pitch = Math.ceil(span/cell)+16
+    const history = [], recent = new Map(), cell = 2*dx, pitch = Math.ceil(span/cell)+16
     const key = (x,z) => Math.floor((x-c.x0)/cell)+pitch*Math.floor((z-c.z0)/cell)
     let previous = new Map()
-    function generate(f) {
-      const src = c.frames[f], lines = [], advected = new Map(), emit = []
+    // Only the advected foam and emitted parcels need the previous frame.
+    // Store that history separately so a seek can skip all intermediate meshes.
+    function generate(f,historyOnly=false) {
+      const src=c.frames[f], lines=[], saved=history[f]
       const count = Math.min(4096, (c.cells||Math.ceil(span/dx))*3)
       const columns = Array.from({length:count},()=>[])
       const step = span/count
@@ -105,14 +107,23 @@
         }
       }
       for(let i=0;i<src.length;i+=6){
-        let [a,b,d,e,u,w] = src.slice(i,i+6)
+        let a=src[i],b=src[i+1],d=src[i+2],e=src[i+3],u=src[i+4],w=src[i+5]
         if(d<a){[a,d]=[d,a];[b,e]=[e,b]}
         const x=(a+d)/2,z=(b+e)/2,len=Math.hypot(d-a,e-b)
         if(!len || z<bed(x)-dx) continue
         const s={a,b,d,e,x,z,u,w,nx:(b-e)/len,nz:(d-a)/len}
         lines.push(s)
-        project(s)
+        if(saved)s.foam=saved.foam[lines.length-1]
+        else project(s)
       }
+      if(!saved){
+        recordFoam(f,lines,columns,step)
+        if(historyOnly)return
+      }
+      return reconstruct(lines,columns,step,project,f,count)
+    }
+    function recordFoam(f,lines,columns,step){
+      const count=columns.length,advected=new Map(),emit=[]
       // Propagate surface whiteness using last frame's projected parcels.
       // Build frames in order even for reverse playback and random access.
       for(const s of lines){
@@ -143,6 +154,9 @@
         }
       }
       previous=advected
+      history.push({foam:Float64Array.from(lines,s=>s.foam),emit})
+    }
+    function reconstruct(lines,columns,step,project,f,count){
       // Stitch small reconstruction gaps without collapsing vertical crossings.
       const ends=new Map(), pairs=[]
       for(const s of lines)for(const [a,b] of [['a','b'],['d','e']]){
@@ -171,8 +185,7 @@
       lines.forEach(project)
       if(c.phase?.[f]){
         const spans=waterSpans(c,c.phase[f],columns,bed,step)
-        frames.push({lines,spans,step,emit})
-        return
+        return {lines,spans,step}
       }
       // Legacy single-pulse clips only store segments.
       // A downward ray starts in air. An odd number of crossings ends in
@@ -207,19 +220,77 @@
           if(top>low)spans.push([x,low,top,zs[0]])
         }
       }
-      frames.push({lines,spans,step,emit})
+      return {lines,spans,step}
     }
-    return {span,width,bed,get(f){
-      while(frames.length<=f)generate(frames.length)
+    // A compact CPU copy of the cut and stitched lines avoids rebuilding
+    // them on repeated seeks. Keep doubles so a resize uses the original
+    // coordinates. Never cache camera-dependent vertices or GPU buffers.
+    const packed=new Map()
+    let bytes=0,nextSection=0,full=false
+    const budget=64*1024*1024
+    function store(f,{lines,spans,step}){
+      const values=new Float64Array(lines.length*11+spans.length*4)
+      let i=0
+      for(const s of lines){
+        values[i++]=s.a;values[i++]=s.b;values[i++]=s.d;values[i++]=s.e;values[i++]=s.foam
+        values.set(s.aN||[s.nx,s.nz,s.foam],i);i+=3
+        values.set(s.dN||[s.nx,s.nz,s.foam],i);i+=3
+      }
+      for(const row of spans){values.set(row,i);i+=4}
+      packed.set(f,{values,step,count:lines.length})
+      bytes+=values.byteLength
+      while(bytes>budget){
+        full=true
+        const first=packed.keys().next().value
+        bytes-=packed.get(first).values.byteLength
+        packed.delete(first)
+      }
+    }
+    function restore({values:v,step,count}){
+      const lines=[],spans=[]
+      let i=0
+      for(;i<count*11;i+=11){
+        lines.push({a:v[i],b:v[i+1],d:v[i+2],e:v[i+3],foam:v[i+4],
+          aN:[v[i+5],v[i+6],v[i+7]],dN:[v[i+8],v[i+9],v[i+10]]})
+      }
+      for(;i<v.length;i+=4)spans.push([v[i],v[i+1],v[i+2],v[i+3]])
+      return {lines,spans,step}
+    }
+    function advance(limit,deadline){
+      while(history.length<limit){
+        generate(history.length,true)
+        if(performance.now()>=deadline)break
+      }
+      return history.length
+    }
+    // Idle work never evicts frames just to fill the cache.
+    function warm(deadline){
+      while(!full&&nextSection<history.length&&performance.now()<deadline){
+        const f=nextSection++
+        if(!packed.has(f))store(f,generate(f))
+      }
+      return full||nextSection===c.frames.length
+    }
+    return {span,width,bed,advance,warm,get(f){
+      if(recent.has(f))return recent.get(f)
+      while(history.length<f)generate(history.length,true)
+      const saved=packed.get(f)
+      const section=saved?restore(saved):generate(f)
+      if(!saved)store(f,section)
       const drops=[]
       for(let j=Math.max(0,f-Math.ceil(.7*c.fps));j<=f;j++){
         const t=(f-j)/c.fps
-        for(const [a,b,d,u,v,w,r] of frames[j].emit){
+        for(const [a,b,d,u,v,w,r] of history[j].emit){
           const x=a+u*t,z=d+w*t-4.905*t*t
           if(z>bed(x)&&z>d-.04)drops.push([x,b+v*t,z,r])
         }
       }
-      return {...frames[f],drops}
+      section.drops=drops
+      // Share geometry between the section, diagnostics and camera, with
+      // bounded storage even on a long or high-resolution recording.
+      if(recent.size>=4)recent.delete(recent.keys().next().value)
+      recent.set(f,section)
+      return section
     }}
   }
   const vertex=`#version 300 es
@@ -305,11 +376,43 @@
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
     gl.useProgram(program)
     const loc=k=>gl.getUniformLocation(program,k)
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
-    for(const [k,n,offset] of [['p',3,0],['n',3,12],['layer',1,24]]){
-      const i=gl.getAttribLocation(program,k)
-      gl.enableVertexAttribArray(i)
-      gl.vertexAttribPointer(i,n,gl.FLOAT,false,28,offset)
+    function mesh(){
+      const vao=gl.createVertexArray(),buffer=gl.createBuffer()
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+      for(const [k,n,offset] of [['p',3,0],['n',3,12],['layer',1,24]]){
+        const i=gl.getAttribLocation(program,k)
+        gl.enableVertexAttribArray(i)
+        gl.vertexAttribPointer(i,n,gl.FLOAT,false,28,offset)
+      }
+      return {vao,buffer}
+    }
+    const fixed=mesh(),fluid=mesh()
+    let fixedBed=null,fixedCount=0,data=new Float32Array(0),used=0
+    function vertexAt(x,y,z,nx,ny,nz,layer){
+      data[used++]=x;data[used++]=y;data[used++]=z
+      data[used++]=nx;data[used++]=ny;data[used++]=nz;data[used++]=layer
+    }
+    // After writing corners A, B, C, repeat A and C before corner D.
+    function repeatDiagonal(){
+      data.copyWithin(used,used-21,used-14)
+      data.copyWithin(used+7,used-7,used)
+      used+=14
+    }
+    function staticMesh(c,Y){
+      const v=[]
+      const quad=(a,b,d,e)=>v.push(...a,...b,...d,...a,...d,...e)
+      for(const [x,y] of [[-1,-1],[3,-1],[-1,3]])v.push(x,y,0,0,0,1,0)
+      const sand=(x,y,z)=>[x,y,z,0,1,0,1]
+      for(let i=1;i<c.bed.length;i++){
+        const [x,z]=c.bed[i-1],[u,w]=c.bed[i]
+        quad(sand(x,-Y,z),sand(u,-Y,w),sand(u,Y,w),sand(x,Y,z))
+        quad(sand(x,-Y,z),sand(u,-Y,w),sand(u,-Y,c.z0-.07),sand(x,-Y,c.z0-.07))
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,fixed.buffer)
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW)
+      fixedBed=c.bed
+      fixedCount=v.length/7
     }
     return (c,f,side,D,A,cam,W,H)=>{
       const {lines,spans,step,drops}=A, Y=D.width/2
@@ -328,28 +431,41 @@
       gl.uniform1f(loc('time'),f/c.fps)
       gl.clear(gl.DEPTH_BUFFER_BIT)
       if(side)gl.disable(gl.DEPTH_TEST);else gl.enable(gl.DEPTH_TEST)
-      const v=[]
-      const quad=(a,b,d,e)=>v.push(...a,...b,...d,...a,...d,...e)
-      for(const [x,y] of [[-1,-1],[3,-1],[-1,3]])v.push(x,y,0,0,0,1,0)
-      const sand=(x,y,z)=>[x,y,z,0,1,0,1]
-      for(let i=1;i<c.bed.length;i++){
-        const [x,z]=c.bed[i-1],[u,w]=c.bed[i]
-        quad(sand(x,-Y,z),sand(u,-Y,w),sand(u,Y,w),sand(x,Y,z))
-        quad(sand(x,-Y,z),sand(u,-Y,w),sand(u,-Y,c.z0-.07),sand(x,-Y,c.z0-.07))
+      gl.bindVertexArray(fixed.vao)
+      if(fixedBed!==c.bed)staticMesh(c,Y)
+      gl.drawArrays(gl.TRIANGLES,0,fixedCount)
+      gl.bindVertexArray(fluid.vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER,fluid.buffer)
+      const count=6*(spans.length+lines.length),needed=7*(count+drops.length)
+      if(!needed)return
+      if(needed>data.length){
+        let capacity=data.length||1024
+        while(capacity<needed)capacity*=2
+        data=new Float32Array(capacity)
+        gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW)
       }
+      used=0
       for(const [x,low,top,surface] of spans){
-        const pt=(dir,z)=>[x+dir*step*.501,-Y,z,surface,0,0,3]
-        quad(pt(-1,top),pt(1,top),pt(1,low),pt(-1,low))
+        const l=x-step*.501,r=x+step*.501
+        vertexAt(l,-Y,top,surface,0,0,3)
+        vertexAt(r,-Y,top,surface,0,0,3)
+        vertexAt(r,-Y,low,surface,0,0,3)
+        repeatDiagonal()
+        vertexAt(l,-Y,low,surface,0,0,3)
       }
+      const delta=side?zoom/H:0
       for(const s of lines){
-        const A=s.aN||[s.nx,s.nz,s.foam], B=s.dN||[s.nx,s.nz,s.foam]
-        const delta=side?zoom/H:0
-        quad([s.a,-Y,s.b-delta,...A,2],[s.d,-Y,s.e-delta,...B,2],
-          [s.d,Y,s.e+delta,...B,2],[s.a,Y,s.b+delta,...A,2])
+        const a=s.aN,b=s.dN
+        const ax=a?a[0]:s.nx,ay=a?a[1]:s.nz,af=a?a[2]:s.foam
+        const bx=b?b[0]:s.nx,by=b?b[1]:s.nz,bf=b?b[2]:s.foam
+        vertexAt(s.a,-Y,s.b-delta,ax,ay,af,2)
+        vertexAt(s.d,-Y,s.e-delta,bx,by,bf,2)
+        vertexAt(s.d,Y,s.e+delta,bx,by,bf,2)
+        repeatDiagonal()
+        vertexAt(s.a,Y,s.b+delta,ax,ay,af,2)
       }
-      const count=v.length/7
-      for(const [x,y,z,r] of drops)v.push(x,y,z,r,0,0,4)
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW)
+      for(const [x,y,z,r] of drops)vertexAt(x,y,z,r,0,0,4)
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,used)
       gl.drawArrays(gl.TRIANGLES,0,count)
       gl.drawArrays(gl.POINTS,count,drops.length)
     }
@@ -437,6 +553,8 @@
     if(!caches.has(c))caches.set(c,prepare(c))
     return caches.get(c)
   }
+  window.warmBreaker=(clip,deadline)=>geometry(clip).warm(deadline)
+  window.prepareBreaker=(clip,limit,deadline)=>geometry(clip).advance(Math.min(limit,clip.frames.length),deadline)
   window.breakerSection=(clip,index)=>geometry(clip).get(index)
   window.paintBreaker=(canvas,clip,frameIndex,side=false)=>{
     if(!views.has(canvas))views.set(canvas,create(canvas))
