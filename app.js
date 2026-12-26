@@ -38,7 +38,8 @@ function apply(v,solveTank=false){
   $('seed').disabled=c.mode!=='Spectrum';
   $('count').disabled=$('lull').disabled=c.mode!=='Sets';
   $('signal').textContent=({Sets:'Set onset interval '+fmt(c.count*c.T+c.lull)+' s',Spectrum:'32 JONSWAP components',Pair:'Second wave 0.052 m at 1.0 s',Regular:'Trough to crest · 2-period startup'})[c.mode];
-  $('breaking').textContent=p.breaker==null?'No estimated depth crossing':'Estimated breaking at '+fmt(p.breaker)+' m';
+  const criterion=c.mode==='Spectrum'?'Significant height':c.mode==='Pair'?'Combined envelope':'Wave height';
+  $('breaking').textContent=criterion+' / depth = 0.78 · '+(p.breaker==null?'No crossing':'Estimated breaking at '+fmt(p.breaker)+' m');
   if(!run&&p.stop<401)$('message').textContent='Preview stops at the first depth limit, dry bed or turning point. Flat water beyond it is a placeholder.';
   record();return true;
  }catch(e){$('message').textContent=e.message;return false}

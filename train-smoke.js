@@ -12,7 +12,10 @@ const html=fs.readFileSync('index.html','utf8').replace('<script src="app.js">',
  await loadDemo();
  expect(run?.demo&&frame()===1,'demo load');
  expect($('compare').hidden,'no field in legacy clip');
- expect(Math.abs(crossing(folded,2)-.1)<1e-8&&crossing(folded,5)===null&&crossing(folded,2,true)===1,'lowest crossing');
+ const buried=[1,-.4,3,-.4,-2,0];
+ const hit=crossing([...buried,...folded],2),miss=crossing(buried,2);
+ expect(Math.abs(hit.eta-.1)<1e-8&&hit.u===1&&crossing(folded,5).eta===null,'lowest above-bed crossing');
+ expect(miss.eta===null&&miss.u===null,'buried velocity and level');
  section(1);plot(1);paintBreaker($('breaker'),run.clip,1);
  expect(!$('breaker').getContext('webgl2').getError(),'renderer');
  let saved;
@@ -42,6 +45,11 @@ const html=fs.readFileSync('index.html','utf8').replace('<script src="app.js">',
  expect(!trainJob&&deleted&&run.clip.frames.length===4,'cancel');
  window.trainDemo=recording;
  await loadDemo();
+ expect(Math.abs(run.traces[14][175]-.5109781626)<1e-8,'WG15 skips buried facet');
+ c.gauges.forEach((x,j)=>{
+  const bed=sample(i=>c.bed[i],x);
+  expect(run.traces[j].every((v,f)=>v===null?run.surfaceU[j][f]===null:v+c.tide>bed&&Number.isFinite(run.surfaceU[j][f])),'gauge above bed '+j);
+ });
  $('compare').click();
  const checkFrame=(f,flat=false)=>{
   const schedule=window.requestAnimationFrame;

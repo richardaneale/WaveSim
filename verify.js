@@ -15,6 +15,21 @@ for(let n of p.nodes)near(n.h*n.h*n.cg,p.nodes[0].cg,1e-10);
 const sea={...c,mode:"Spectrum"};
 assert.deepEqual(components(sea),components(sea));
 near(components(sea).reduce((a,[,h])=>a+h*h/8,0),(sea.H/4)**2,1e-12);
+// In 0.30 m of water the limit is 0.234 m, above every individual component.
+for(const [mode,H] of [['Pair',.19],['Spectrum',.24]]){
+ const input={...c,mode,H};
+ assert(components(input).every(([,h])=>h<.234));
+ assert.equal(profile(input).stop,0);
+ assert.equal(profile({...input,H:H-.01}).stop,401);
+}
+const beach=preset('Beach');
+const regular=profile(beach);
+assert(Number.isFinite(regular.breaker));
+assert.equal(profile({...beach,mode:'Sets'}).breaker,regular.breaker);
+const pair=profile({...beach,mode:'Pair',T:1});
+near(pair.breaker,profile({...beach,T:1,H:beach.H+.052}).breaker,1e-10);
+assert(pair.stop<regular.stop&&pair.eta(pair.stop,10)===0);
+assert.equal(profile({...beach,H:0}).breaker,null);
 const oblique=profile({...c,angle:30},1);
 const base=profile({...c,angle:30},0);
 near(oblique.nodes[50].phase-base.nodes[50].phase,base.nodes[0].k*.5,1e-8);

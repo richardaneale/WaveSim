@@ -60,7 +60,7 @@ function profile(c,y=0){
  let stop=401,breaker=null;
  const parts=components(c).map(([T,H,offset])=>{
   const src=wave(T,c.tide-bed[0],c.g),ky=src.k*Math.sin(angle);
-  let phase=offset+ky*y,delay=y*Math.sin(angle)/src.cg,lastK,lastV,lastRatio;
+  let phase=offset+ky*y,delay=y*Math.sin(angle)/src.cg,lastK,lastV;
   const nodes=[];
   for(let i=0;i<401;i++){
    const d=c.tide-bed[i];
@@ -69,15 +69,29 @@ function profile(c,y=0){
    if(!(kx>0)){stop=Math.min(stop,i);break}
    const v=w.cg*kx/w.k;
    if(i){phase+=dx*(kx+lastK)/2;delay+=dx*(1/v+1/lastV)/2}
-   const h=H*Math.sqrt(src.cg*Math.cos(angle)/v),ratio=h/d;
-   if(ratio>=.78 && i<stop){
-    stop=i;breaker=X+dx*(i?i-1+(.78-lastRatio)/(ratio-lastRatio):0);
-   }
+   const h=H*Math.sqrt(src.cg*Math.cos(angle)/v);
    nodes.push({phase,delay,h,...w});
-   lastK=kx;lastV=v;lastRatio=ratio;
+   lastK=kx;lastV=v;
   }
   return {nodes,omega:tau/T};
  });
+ // Each spectral height h contributes h²/8 to variance. Hm0 = 4 sqrt(variance).
+ // For a pair use the upper envelope, independent of instantaneous phase.
+ const spectral=c.mode==="Spectrum";
+ let previous=0;
+ for(let i=0;i<stop;i++){
+  let total=0;
+  for(const part of parts){
+   const h=part.nodes[i].h;
+   total+=spectral?h*h:h;
+  }
+  const ratio=(spectral?Math.sqrt(2*total):total)/(c.tide-bed[i]);
+  if(ratio>=.78){
+   stop=i;breaker=X+dx*(i?i-1+(.78-previous)/(ratio-previous):0);
+   break;
+  }
+  previous=ratio;
+ }
  function eta(i,t){
   if(i>=stop)return 0;
   let sum=0;

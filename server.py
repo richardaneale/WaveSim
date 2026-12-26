@@ -8,8 +8,8 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
-import shutil
 import subprocess
+import tempfile
 import threading
 import webbrowser
 from http.client import HTTPConnection
@@ -22,6 +22,7 @@ HOME = Path(os.environ["LOCALAPPDATA"]) / "WaveSim"
 MSYS = HOME / "msys"
 TMP = MSYS / "tmp"
 CACHE = HOME / "recordings"
+COMPILE = "$BASILISK/qcc -disable-dimensions -O2 train.c -o train -lm"
 STATIC = set("""
 index.html physics.js comparison.js contour.js study-ui.js detailed/study.js detailed/study-results.js app.js train-ui.js scene.js lab.js swash.js metrics.csv
 beach/comparison.svg detailed/index.html detailed/replay.js detailed/view.js
@@ -58,18 +59,38 @@ def encode(case):
     return (" ".join(map(str, settings)) + "\n" + " ".join(map(str, bed)) + "\n").encode()
 
 
-def prepare():
+def build_inputs(audit=False):
+    """Fingerprint the same compiler inputs for executable and recording reuse."""
+    src = MSYS / "basilisk/src"
+    qcc = src / "qcc.exe"
+    if not qcc.is_file():
+        raise ValueError("Basilisk missing. Follow detailed/README.md to build the local toolchain.")
+    files = audit_volume.sources(MSYS, SOURCE) if audit else {"train.c": SOURCE.read_bytes()}
+    # Include transitive headers, including those implicitly selected by qcc.
+    inputs = {p.relative_to(MSYS).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in (qcc, MSYS / "usr/bin/gcc.exe", *src.rglob("*.h"))}
+    inputs.update({name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
+    if audit:
+        inputs["audit_volume.py"] = hashlib.sha256(Path(audit_volume.__file__).read_bytes()).hexdigest()
+    manifest = json.dumps([COMPILE, audit, inputs], sort_keys=True).encode()
+    return hashlib.sha256(manifest).hexdigest(), files
+
+
+def prepare(build=None):
+    digest, files = build if build is not None else build_inputs()
     env = dict(os.environ, HOME="/tmp", TMPDIR="/tmp", BASILISK="/basilisk/src")
     env["PATH"] = str(MSYS / "usr/bin") + os.pathsep + env["PATH"]
-    exe = TMP / "train.exe"
-    if not (MSYS / "basilisk/src/qcc.exe").exists():
-        raise ValueError("Basilisk missing. Follow detailed/README.md to build the local toolchain.")
-    if not exe.exists() or exe.stat().st_mtime_ns < SOURCE.stat().st_mtime_ns or not (TMP / "train.c").exists() or (TMP / "train.c").read_bytes() != SOURCE.read_bytes():
-        shutil.copyfile(SOURCE, TMP / "train.c")
-        subprocess.run([MSYS / "usr/bin/bash.exe", "-ec",
-                        "export PATH=/usr/bin:$BASILISK; cd /tmp; qcc -disable-dimensions -O2 train.c -o train-next -lm"],
-                       cwd=TMP, env=env, check=True)
-        (TMP / "train-next.exe").replace(exe)
+    exe = TMP / f"train-{digest}.exe"
+    if not exe.is_file():
+        # Isolate local include files and publish only a successful build.
+        with tempfile.TemporaryDirectory(dir=TMP, prefix="wavesim-") as d:
+            folder = Path(d)
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+            subprocess.run([MSYS / "usr/bin/bash.exe", "-ec",
+                            f"export PATH=/usr/bin:$BASILISK; cd /tmp/{folder.name}; {COMPILE}"],
+                           cwd=folder, env=env, check=True)
+            (folder / "train.exe").replace(exe)
     return exe, env
 
 
@@ -106,7 +127,8 @@ class Job:
 
     def compute(self):
         CACHE.mkdir(parents=True, exist_ok=True)
-        key = hashlib.sha256(SOURCE.read_bytes() + self.data).hexdigest()
+        build = build_inputs(self.audit)
+        key = hashlib.sha256(build[0].encode() + self.data).hexdigest()
         saved = CACHE / (key + ".jsonl")
         budget_file = CACHE / (key + ".budget-v1.json")
         if saved.exists() and (not self.audit or budget_file.exists()):
@@ -116,9 +138,7 @@ class Job:
                     self.budget = json.loads(budget_file.read_text())
                 self.frames = rows
                 return
-        exe, env = prepare()
-        if self.audit:
-            exe = audit_volume.prepare(MSYS, env, SOURCE)
+        exe, env = prepare(build)
         if self.cancelled:
             return
         log_path = CACHE / ("study.log" if self.audit else "latest.log")

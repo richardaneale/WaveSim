@@ -11,7 +11,7 @@ From the repository root with Node 24, Python and the installed Windows toolchai
     python study.py --output surf-study.json
     python study.py my-case.json --output edited-study.json
 
-The [browser](../study-ui.js) and [command-line runner](../study.py) call the same [measurement code](study.js). The browser reads batches from the local server and the command line reads the same frame format. Completed audited runs reuse the solver cache. The first audit of a normal recording needs a fresh solve, because a playback file does not store every flux. The [published results](study-results.js) include unrounded values, sample counts, the return-flow station and transport audit. Use `node detailed/study-test.cjs` to check connectivity, the bundled replay, missing data and tolerance classification without a compiler.
+The [browser](../study-ui.js) and [command-line runner](../study.py) call the same [measurement code](study.js). The browser reads batches from the local server and the command line reads the same frame format. Completed audited runs reuse a separate cache keyed by the solver build, audit code and case inputs. The first audit of a normal recording needs a fresh solve, because a playback file does not store every flux. The [published results](study-results.js) include unrounded values, sample counts, the return-flow station and transport audit. Use `node detailed/study-test.cjs` to check connectivity, the bundled replay, missing data and tolerance classification without a compiler.
 
 ## Measurements
 

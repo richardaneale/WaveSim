@@ -222,22 +222,25 @@
       }
       return {lines,spans,step}
     }
-    // A compact CPU copy of the cut and stitched lines avoids rebuilding
-    // them on repeated seeks. Keep doubles so a resize uses the original
-    // coordinates. Never cache camera-dependent vertices or GPU buffers.
+    // Cache only display geometry at WebGL precision. Keep the column index
+    // instead of rounding x, so diagnostics still sample exact solver centres.
     const packed=new Map()
     let bytes=0,nextSection=0,full=false
     const budget=64*1024*1024
     function store(f,{lines,spans,step}){
-      const values=new Float64Array(lines.length*11+spans.length*4)
+      const values=new Float32Array(lines.length*11+spans.length*4)
       let i=0
       for(const s of lines){
         values[i++]=s.a;values[i++]=s.b;values[i++]=s.d;values[i++]=s.e;values[i++]=s.foam
         values.set(s.aN||[s.nx,s.nz,s.foam],i);i+=3
         values.set(s.dN||[s.nx,s.nz,s.foam],i);i+=3
       }
-      for(const row of spans){values.set(row,i);i+=4}
-      packed.set(f,{values,step,count:lines.length})
+      for(const [x,low,top,light] of spans){
+        values[i++]=Math.floor((x-c.x0)/step)
+        values[i++]=low;values[i++]=top;values[i++]=light
+      }
+      const entry={values,step,count:lines.length}
+      packed.set(f,entry)
       bytes+=values.byteLength
       while(bytes>budget){
         full=true
@@ -245,6 +248,7 @@
         bytes-=packed.get(first).values.byteLength
         packed.delete(first)
       }
+      return entry
     }
     function restore({values:v,step,count}){
       const lines=[],spans=[]
@@ -253,7 +257,7 @@
         lines.push({a:v[i],b:v[i+1],d:v[i+2],e:v[i+3],foam:v[i+4],
           aN:[v[i+5],v[i+6],v[i+7]],dN:[v[i+8],v[i+9],v[i+10]]})
       }
-      for(;i<v.length;i+=4)spans.push([v[i],v[i+1],v[i+2],v[i+3]])
+      for(;i<v.length;i+=4)spans.push([c.x0+(v[i]+.5)*step,v[i+1],v[i+2],v[i+3]])
       return {lines,spans,step}
     }
     function advance(limit,deadline){
@@ -274,9 +278,8 @@
     return {span,width,bed,advance,warm,get(f){
       if(recent.has(f))return recent.get(f)
       while(history.length<f)generate(history.length,true)
-      const saved=packed.get(f)
-      const section=saved?restore(saved):generate(f)
-      if(!saved)store(f,section)
+      // Use the same representation on first display, idle warm-up and seek.
+      const section=restore(packed.get(f)||store(f,generate(f)))
       const drops=[]
       for(let j=Math.max(0,f-Math.ceil(.7*c.fps));j<=f;j++){
         const t=(f-j)/c.fps

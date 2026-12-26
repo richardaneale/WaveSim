@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: python -m unittest test_solver_cache
       - run: node detailed/section-test.cjs
       - run: node detailed/study-test.cjs
       - run: node beach/interaction.cjs

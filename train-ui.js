@@ -47,15 +47,16 @@ function clearTrain(){
  $('scrub').max=2000;
  statusTrain(offline?launchHelp:'');
 }
-function crossing(a,x,velocity=false){
+function crossing(a,x){
+ const floor=sample(j=>c.bed[j],x);
  let low=Infinity,u=null;
  for(let i=0;i<a.length;i+=6){
   const l=a[i],r=a[i+2];
   if(x<Math.min(l,r)||x>=Math.max(l,r))continue;
   const z=a[i+1]+(a[i+3]-a[i+1])*(x-l)/(r-l);
-  if(z<low){low=z;u=a[i+4]}
+  if(z>floor&&z<low){low=z;u=a[i+4]}
  }
- return velocity?u:Number.isFinite(low)?low-c.tide:null;
+ return {eta:Number.isFinite(low)?low-c.tide:null,u};
 }
 function drawFold(f,x,z,line,ctx){
  const a=run.clip.frames[f];
@@ -74,8 +75,8 @@ function drawFold(f,x,z,line,ctx){
  for(let i=1;i<30;i++){
   const xp=X+L*i/30,px=x(xp);
   if((x(X+L)-x(X))<750&&i%2)continue;
-  const u=crossing(a,xp,true),eta=crossing(a,xp);
-  if(u===null||Math.abs(u)<.08||eta+c.tide<sample(j=>c.bed[j],xp))continue;
+  const {u,eta}=crossing(a,xp);
+  if(u===null||Math.abs(u)<.08)continue;
   const y=z(c.tide+eta)-8,sign=Math.sign(u),tip=px+sign*Math.min(21,5+Math.abs(u)*8);
   line([[px,y],[tip,y],[tip-sign*4,y-3],[tip,y],[tip-sign*4,y+3]],u<0?'#dd6226':'#1467be',2);
  }
@@ -89,7 +90,7 @@ function addFrames(batch,cells,demo=false,phase=[]){
   ref=null;seconds=0;playing=!demo;
   $('sea').hidden=true;$('breaker').hidden=!visible;
   $('badge').textContent='Basilisk · '+cells+' cells · '+(demo?'Replay':'VOF');
-  $('breaking').textContent='Lowest crossing · blue onshore / orange offshore';
+  $('breaking').textContent='Lowest crossing above bed · blue onshore / orange offshore';
   $('signal').textContent='Regular waves · 1-period startup';
   $('message').textContent='Vertical slice repeated across the crest. Foam and spray are visual effects.';
   record();
@@ -98,8 +99,9 @@ function addFrames(batch,cells,demo=false,phase=[]){
   run.clip.phase.push(phase[index]);
   run.clip.frames.push(a);
   c.gauges.forEach((x,j)=>{
-   run.traces[j].push(crossing(a,x));
-   run.surfaceU[j].push(crossing(a,x,true));
+   const {eta,u}=crossing(a,x);
+   run.traces[j].push(eta);
+   run.surfaceU[j].push(u);
   });
   for(let i=1;i<a.length;i+=6)run.maxZ=Math.max(run.maxZ,a[i],a[i+2]);
  }

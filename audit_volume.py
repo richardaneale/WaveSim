@@ -1,10 +1,8 @@
 """Instrument a private copy of the pinned VOF header for the mesh study."""
-import hashlib
 import math
-import subprocess
 
 
-def prepare(msys, env, source):
+def sources(msys, source):
     src = msys/'basilisk/src'
     tank = source.read_text()
     vof = (src/'vof.h').read_text()
@@ -16,23 +14,8 @@ def prepare(msys, env, source):
     tank = tank.replace('#include "two-phase.h"', 'double netwater=0.;\n#include "two-phase.h"')
     tank = tank.replace('printf("@ %.9f",Y0);',
                         'fprintf(stderr,"budget %.9f %.17g %.17g\\n",t,mass,netwater);\n  printf("@ %.9f",Y0);')
-    two_phase = (src/'two-phase.h').read_bytes()
-    digest = hashlib.sha256(tank.encode()+vof.encode()+two_phase).hexdigest()
-    folder = msys/'tmp/wavesim-audit'
-    folder.mkdir(exist_ok=True)
-    exe = folder/'audit.exe'
-    stamp = folder/'build.sha256'
-    if not exe.exists() or not stamp.exists() or stamp.read_text() != digest:
-        (folder/'audit.c').write_text(tank, newline='\n')
-        (folder/'vof.h').write_text(vof, newline='\n')
-        (folder/'two-phase.h').write_bytes(two_phase)
-        subprocess.run([msys/'usr/bin/bash.exe','-ec',
-                        'export PATH=/usr/bin:$BASILISK; cd /tmp/wavesim-audit; '
-                        'qcc -disable-dimensions -O2 audit.c -o audit-next -lm'],
-                       cwd=folder, env=env, check=True)
-        (folder/'audit-next.exe').replace(exe)
-        stamp.write_text(digest)
-    return exe
+    return {'train.c': tank.encode(), 'vof.h': vof.encode(),
+            'two-phase.h': (src/'two-phase.h').read_bytes()}
 
 
 def measure(log, total):
