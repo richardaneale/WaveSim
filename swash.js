@@ -69,8 +69,15 @@ function solveSwash(c,n=800){
       const k=.5+j*n/400,i=Math.floor(k),f=k-i;
       const l=Math.max(1,i),r=Math.min(n,i+1);
       const d=(1-f)*h[l]+f*h[r];
-      surface[j]=c.bed[j]-c.tide+(d>dry?d:0);
-      flow[j]=d>dry?((1-f)*q[l]+f*q[r])/d:0;
+      // Interpolate water levels across wet cells so a bed kink cannot tilt still water.
+      // At the shoreline keep the depth rule to avoid averaging in exposed land.
+      const floor=c.bed[j]-c.tide;
+      const level=h[l]>dry&&h[r]>dry
+        ? (1-f)*(b[l]+h[l]-c.tide)+f*(b[r]+h[r]-c.tide)
+        : floor+d;
+      const wet=level-floor>dry;
+      surface[j]=wet?level:floor;
+      flow[j]=wet?((1-f)*q[l]+f*q[r])/d:0;
     }
     let m=1;
     while(m<n&&h[m+1]>edge)m++;
